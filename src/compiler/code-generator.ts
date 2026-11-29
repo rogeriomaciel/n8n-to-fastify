@@ -5,7 +5,7 @@ import { NodeMappers } from './mappers';
 import { emitPollingLoop } from './polling-code';
 import { getDisabledNodeMode } from './disabled-node';
 import { isPositionMerge } from './mappers/position-merge';
-import { collectLegacyNodePorts, usesLegacyNodeReferences } from './mappers/code-context';
+import { collectLegacyNodePorts, isCodeNode, usesLegacyNodeReferences } from './mappers/code-context';
 import { isRawEditFields, usesRawLegacyNodeReferences } from './mappers/raw-edit-fields';
 import { rabbitMqPublisherType } from './mappers/rabbitmq';
 import { s3NodeType } from './mappers/s3';
@@ -43,9 +43,21 @@ export class CodeGenerator {
     const legacyImport = legacyNodes.size > 0
       ? `import { createLegacyNodeReferences } from '${runtimePrefix}/code-context';\n`
       : '';
-    const legacyNames = legacyNodes.size > 0
-      ? `const legacyNodeNames = new Set<string>(${JSON.stringify(wf.nodes.map(node => node.name))});\n`
+    const hasCode = wf.nodes.some(node => !node.disabled && isCodeNode(node));
+    const workflowNodeNames = legacyNodes.size > 0 || hasCode
+      ? `const workflowNodeNames = new Set<string>(${JSON.stringify(wf.nodes.map(node => node.name))});\n`
       : '';
+    // Code may choose a node by name at runtime, including a skipped node.
+    // Serialize only exported parameters and materialize them on first access per invocation.
+    const parametersJson = hasCode
+      ? JSON.stringify(wf.nodes.map(node => [node.name, node.parameters ?? {}]))
+      : '';
+    const parameterLookup = parametersJson && `  let nodeParameters: Map<string, Record<string, any>> | undefined;
+  const readNodeParameters = (name: string) => {
+    nodeParameters ??= new Map(JSON.parse(${JSON.stringify(parametersJson)}));
+    return nodeParameters.get(name)!;
+  };
+`;
     const nodesByName = new Map(wf.nodes.map(node => [node.name, node]));
     const rabbitMqImport = wf.nodes.some((node) => node.type === rabbitMqPublisherType)
       ? `import { publishRabbitMq } from '${runtimePrefix}/rabbitmq';\n`
@@ -121,7 +133,7 @@ export class CodeGenerator {
 import { n8n, N8nItem } from '${runtimePrefix}/n8n-helper';
 import { executeSubworkflow, registerWorkflow } from '${runtimePrefix}/workflow-registry';
 ${retryImport}${positionMergeImport}${legacyImport}${rawFieldsImport}${rabbitMqImport}${s3Import}${compressionImport}${jsonFileImport}${httpRequestImport}${waitImport}${stopAndErrorImport}${llmImport}${integrationsImport}
-${legacyNames}
+${workflowNodeNames}
 const DateTime = {
   now: () => ({
     toString: () => new Date().toISOString(),
@@ -259,7 +271,7 @@ export async function ${functionName}(
 ): Promise<{ items: N8nItem[]; context: WorkflowContext }> {
   const ctx = parentCtx || new WorkflowContext();
   const $env = process.env;
-${declCode}
+${parameterLookup}${declCode}
 ${bodyCode}
   const finalItems = ${returnItemsExpr};
   return { items: finalItems, context: ctx };

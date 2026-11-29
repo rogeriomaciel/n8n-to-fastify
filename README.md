@@ -96,6 +96,7 @@ Place a `.env` file in the generated service directory and run `bun run start` f
 | **Webhook** | Native Fastify route handler (`GET`, `POST`, `PUT`, `DELETE`, `ALL`) |
 | **Respond to Webhook** | `reply.code(status).send(payload)` with JSON/Text support |
 | **Code / Function** | Native async JavaScript execution with `$input`, `$json`, `$env`, `$items()`, `$('Node').isExecuted`, and `$('Node')` bindings |
+| **Code node parameters** | `$('Node').params` reads the referenced node's exported settings, including nested expression strings and settings of skipped nodes. A workflow with an enabled Code node embeds the exported `parameters` objects so the node name can be chosen at runtime. |
 | **Code on Error** | JavaScript Code running once for all items can emit `json.error` through its regular output |
 | **Disabled nodes** | Skips detached nodes and passes a single main input through to output 0 |
 | **No Operation (`noOp`)** | Pass-through preserving the full input batch (`typeVersion` 1) |
