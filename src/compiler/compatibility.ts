@@ -1,5 +1,6 @@
 import { usesNodeRetry } from './mappers/node-retry';
 import type { ParsedWorkflow } from './core-parser';
+import { selectCommunityAdapters, type CommunityAdapter } from './community-adapters';
 import { getDisabledNodeMode } from './disabled-node';
 import { getPositionMergeIssue, isPositionMerge } from './mappers/position-merge';
 import { getLegacyNodeReferenceIssue } from './mappers/code-context';
@@ -58,8 +59,14 @@ const supportedNodeTypes = new Set([
   ),
 ]);
 
-export function getCompatibilityIssues(workflow: ParsedWorkflow): string[] {
+export function hasBuiltInNodeSupport(type: string): boolean {
+  return supportedNodeTypes.has(type);
+}
+
+export function getCompatibilityIssues(workflow: ParsedWorkflow, adapters: readonly CommunityAdapter[] = []): string[] {
   const issues: string[] = [];
+  const selections = selectCommunityAdapters(workflow, adapters);
+  const adapterTypes = new Set(adapters.map(adapter => adapter.type));
   const workflowLabel = JSON.stringify(workflow.name);
   const report = (nodeName: string, issue: string) => {
     issues.push(`Workflow ${workflowLabel}, node ${JSON.stringify(nodeName)}: ${issue}`);
@@ -80,14 +87,28 @@ export function getCompatibilityIssues(workflow: ParsedWorkflow): string[] {
       if (!getDisabledNodeMode(node, workflow)) report(node.name, 'disabled node configuration is unsupported');
       continue;
     }
-    if (!supportedNodeTypes.has(node.type)) {
-      report(node.name, `unsupported node type ${JSON.stringify(node.type)}`);
+    const adapter = selections.get(node);
+    if (!hasBuiltInNodeSupport(node.type) && !adapter) {
+      if (!adapterTypes.has(node.type)) report(node.name, `unsupported node type ${JSON.stringify(node.type)}`);
+      else if (workflow.triggers.includes(node)) report(node.name, 'community node adapters support action nodes only');
+      else report(node.name, `no community adapter for ${JSON.stringify(node.type)} at typeVersion ${node.typeVersion}`);
       continue;
+    }
+    if (adapter && node.retryOnFail === true && !adapter.handlesRetries) {
+      report(node.name, 'the community adapter does not handle Retry On Fail');
+    }
+    const mainOutputs: unknown = workflow.connections[node.name]?.main;
+    if (adapter && Array.isArray(mainOutputs) && mainOutputs.slice(adapter.outputCount).some((targets: unknown) =>
+      Array.isArray(targets) && targets.length > 0
+    )) {
+      report(node.name, adapter.outputCount === 1
+        ? 'community adapters support only main output 0'
+        : `community adapter supports main outputs 0 through ${adapter.outputCount - 1}`);
     }
     if (node.continueOnFail) {
       report(node.name, 'legacy continueOnFail is ignored');
     }
-    if (node.retryOnFail && !usesNodeRetry(node)) {
+    if (!adapter && node.retryOnFail && !usesNodeRetry(node)) {
       report(node.name, 'retryOnFail is only supported for HTTP Request and S3 Download nodes');
     }
     const continueOnErrorActionTypes = [
@@ -112,7 +133,7 @@ export function getCompatibilityIssues(workflow: ParsedWorkflow): string[] {
       ((node.onError === 'continueRegularOutput' || node.onError === 'continueErrorOutput') &&
         continueOnErrorActionTypes.some(t => node.type === t || node.type.includes(t)));
 
-    if (node.onError && node.onError !== 'stopWorkflow' && !supportsContinueOnError) {
+    if (node.onError && node.onError !== 'stopWorkflow' && (adapter || !supportsContinueOnError)) {
       report(node.name, 'the configured onError behavior is ignored');
     }
     if (node.type === rabbitMqPublisherType) {

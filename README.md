@@ -142,6 +142,31 @@ bun run start
 
 The compiler merges these entries into the generated `package.json`. Declare every third-party package the workflow may load, including packages resolved dynamically via `require()` or `import()`.
 
+## Community Node Adapters
+
+Register a local adapter for an action node by its exact exported `type` and `typeVersion`. Pass the manifest to `bun run compile ./workflows --adapters ./adapters.json --strict`.
+
+```json
+{
+  "schemaVersion": 1,
+  "adapters": [{
+    "type": "n8n-nodes-example.echo",
+    "typeVersion": 1,
+    "module": "./echo.mjs",
+    "parameters": ["message"]
+  }]
+}
+```
+
+```js
+export default ({ items, parameters }) => items.map((_, index) => ({
+  json: { message: parameters(index).message },
+  pairedItem: { item: index },
+}));
+```
+
+Use a trusted, self-contained `.mjs` or `.ts` module. The compiler copies selected modules into the generated service and merges their optional `dependencies` into its package manifest. Each adapter receives the input batch, basic `node` metadata, and a `parameters(index = 0)` function that evaluates the listed top-level parameters using the workflow context. Adapters may return synchronously or asynchronously. Omit `outputCount` or set it to `1` to return a flat item array on port 0. For multiple main outputs, set `outputCount` to a positive integer greater than one and return exactly that many item arrays in port order. For example, `[[firstItem], [], [thirdItem]]` sends items to ports 0 and 2 and leaves port 1 inactive. Read credentials from the runtime environment. Set `handlesRetries` to `true` when the module implements retry behavior using `node.retryOnFail`, `node.maxTries`, and `node.waitBetweenTries`.
+
 ---
 
 ## 🧪 Tests & Reproducible Benchmark
