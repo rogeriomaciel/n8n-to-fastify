@@ -20,6 +20,7 @@ export interface NodeMapperContext {
   variableName: string;
   previousVariableName?: string;
   legacyNodePorts?: Array<[string, number]>;
+  positionMergeRuns?: string;
 }
 
 /**

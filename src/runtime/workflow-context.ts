@@ -9,7 +9,7 @@ export interface NodeAccessor {
   all: () => N8nItem[];
 }
 
-interface PollingRun {
+export interface PollingRun {
   nodes: string[];
   decision: string;
   backEdge: { source: string; output: number };
@@ -127,6 +127,7 @@ export class WorkflowContext {
     nodeName: string,
     batches: N8nItem[][],
     run: (items: N8nItem[]) => Promise<void>,
+    preserveOutputs = false,
   ): Promise<void> {
     const runAndLinkOutputs = async (input: N8nItem[]) => {
       await run(input);
@@ -135,13 +136,13 @@ export class WorkflowContext {
         if (output && output !== input && !this.batchInputs.has(output)) this.batchInputs.set(output, input);
       }
     };
-    if (batches.length < 2) {
-      if (batches.length === 1) await runAndLinkOutputs(batches[0]);
+    if (!batches.length) return;
+    if (batches.length === 1 && !preserveOutputs) {
+      await runAndLinkOutputs(batches[0]);
       return;
     }
 
-    const byPort = new Map<number, N8nItem[][]>();
-    const all: N8nItem[][] = [];
+    const { byPort, all } = this.collectPriorBatches(nodeName, preserveOutputs);
     for (const input of batches) {
       this.clearNodeOutput(nodeName);
       await runAndLinkOutputs(input);
@@ -166,6 +167,8 @@ export class WorkflowContext {
     plan: PollingRun,
     initialBatches: N8nItem[][],
     runAttempt: (items: N8nItem[], assertCanRetry: () => void) => Promise<void>,
+    onExit?: (port: number, inputIndex: number, attempt: number) => void,
+    preserveOutputs = false,
   ): Promise<void> {
     if (!initialBatches.some(batch => batch.length)) return;
     const limit = Number(process.env.N8N_TO_FASTIFY_POLL_MAX_ATTEMPTS ?? 100);
@@ -173,9 +176,8 @@ export class WorkflowContext {
       throw new Error('N8N_TO_FASTIFY_POLL_MAX_ATTEMPTS must be a positive integer');
     }
 
-    const exits = new Map<number, N8nItem[][]>();
-    const completed: N8nItem[][] = [];
-    for (const initial of initialBatches) {
+    const { byPort: exits, all: completed } = this.collectPriorBatches(plan.decision, preserveOutputs);
+    for (const [inputIndex, initial] of initialBatches.entries()) {
       let pending = initial;
       let attempt = 0;
       const assertCanRetry = () => {
@@ -195,11 +197,26 @@ export class WorkflowContext {
           if (!exits.has(port)) exits.set(port, []);
           exits.get(port)!.push(items);
           completed.push(items);
+          onExit?.(port, inputIndex, attempt);
         }
         pending = this.getNodeOutput(plan.backEdge.source, plan.backEdge.output) ?? [];
       }
     }
     this.setBatchedOutputs(plan.decision, exits, completed);
+  }
+
+  private collectPriorBatches(node: string, preserve: boolean) {
+    const byPort = new Map<number, N8nItem[][]>();
+    const all: N8nItem[][] = [];
+    if (preserve) {
+      for (const port of this.getActiveOutputIndexes(node)) {
+        const batches = this.getNodeOutputBatches(node, port).filter(batch => batch.length > 0);
+        if (batches.length) byPort.set(port, batches);
+      }
+      const items = this.nodeOutputs.get(node);
+      if (items?.length) all.push(items);
+    }
+    return { byPort, all };
   }
 
   private clearNodeOutput(nodeName: string): void {
@@ -220,6 +237,10 @@ export class WorkflowContext {
       this.activeBranches.set(nodeName, new Set());
     }
     this.activeBranches.get(nodeName)!.add(outputIndex);
+  }
+
+  public getActiveOutputIndexes(nodeName: string): Iterable<number> {
+    return this.activeBranches.get(nodeName) ?? [];
   }
 
   public isBranchActive(nodeName: string, outputIndex: number): boolean {
