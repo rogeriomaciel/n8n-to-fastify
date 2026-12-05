@@ -16,18 +16,29 @@ export interface LlmCompletionResult {
   usage?: unknown;
 }
 
+// A provider that accepts the request and then stalls keeps the node waiting for as long as the transport allows, so
+// Retry On Fail and error outputs never get a chance to act. Each completion call gets its own deadline.
+// Without a valid positive integer the request stays unbounded, as before; larger values would overflow timers.
+function completionDeadline(): AbortSignal | undefined {
+  const value = process.env.N8N_TO_FASTIFY_MODEL_DEADLINE_MS ?? '';
+  if (!/^[1-9][0-9]*$/.test(value) || Number(value) > 2_147_483_647) return undefined;
+  return AbortSignal.timeout(Number(value));
+}
+
 /**
  * Executes a chat completion against OpenAI, Anthropic Claude, Google Gemini, or Groq
  * using native fetch() with zero external SDK dependencies.
  */
 export async function runLlmCompletion(options: LlmCompletionOptions): Promise<LlmCompletionResult> {
   const { provider, model, prompt, systemMessage, temperature, maxTokens } = options;
+  const signal = completionDeadline();
 
   if (provider === 'anthropic') {
     const apiKey = process.env.ANTHROPIC_API_KEY || process.env.LLM_API_KEY || '';
     const baseUrl = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com/v1').replace(/\/+$/, '');
     const res = await fetch(`${baseUrl}/messages`, {
       method: 'POST',
+      ...(signal ? { signal } : {}),
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
@@ -58,6 +69,7 @@ export async function runLlmCompletion(options: LlmCompletionOptions): Promise<L
       const baseUrl = (process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
       const res = await fetch(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
+        ...(signal ? { signal } : {}),
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
@@ -98,6 +110,7 @@ export async function runLlmCompletion(options: LlmCompletionOptions): Promise<L
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
+    ...(signal ? { signal } : {}),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,

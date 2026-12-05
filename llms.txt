@@ -17,6 +17,7 @@
 - **Per-Item Routing & Reconvergence**: Deterministic per-item branching for `IF` and `Switch` (rules and expression modes), positional `Merge` across up to 10 ports, and `runNodeBatches` for reconverging paths.
 - **Production Node Support**: Webhooks (with redacted 500 error IDs), `Code` (`$env`, `--dependencies`, `continueRegularOutput`, `isExecuted`, `$items()`, legacy `$node` bindings), `Set / Edit Fields` (v3.4 JSON Output + binary preservation + prototype-pollution guards), `HTTP Request` (JSON + multipart binary, timeouts, retries, `Never Error`, `$node` bindings), `RabbitMQ` (exchange publisher + post-success ack trigger with graceful drain), `Postgres Trigger` (`LISTEN`/`NOTIFY` with reconnect & graceful drain), `S3` v1 downloads (with retry), `Convert to File` (JSON), `Compression` (ZIP/GZIP decompression with anti-Zip-Bomb and anti-Zip-Slip guards), `No Operation`, `Wait` (dynamic runtime intervals), `Stop and Error`, `PostgreSQL`, and `OpenAI / Anthropic Claude / Google Gemini / Groq LLM`.
 - **Observability**: Opt-in structured JSON node execution traces (`N8N_TO_FASTIFY_TRACE=1`) without payload or error leakage.
+- **LLM Request Deadline**: Opt-in per-request deadline for OpenAI / Anthropic / Gemini / Groq completions (`N8N_TO_FASTIFY_MODEL_DEADLINE_MS`), so stalled providers fail the node and Retry on Fail can act.
 
 ## Architecture Guides
 

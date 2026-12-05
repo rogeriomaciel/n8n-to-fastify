@@ -183,6 +183,12 @@ Set `N8N_TO_FASTIFY_TRACE=1` when running the generated service to emit one JSON
 
 Traces are disabled by default and record execution metadata only (no payloads or error details). Hosts invoking compiled workflows directly can also pass a custom trace sink to `WorkflowContext`.
 
+## ⏱️ LLM Request Deadline
+
+Set `N8N_TO_FASTIFY_MODEL_DEADLINE_MS` (a positive integer up to `2147483647`) when running the generated service to abort each OpenAI, Anthropic, Gemini, or Groq completion request that has not returned its full response within that many milliseconds. The aborted attempt fails the node like any other request error, so **Retry on Fail**, `continueOnFail`, and error outputs can act; each retry gets a fresh deadline.
+
+The deadline covers the whole non-streamed response, not the time to the first token, and an aborted request may still be billed by the provider. It is disabled by default: when the variable is unset or not a valid positive integer, requests keep waiting as before.
+
 ---
 
 ## 🛡️ Strict Compatibility Checks
